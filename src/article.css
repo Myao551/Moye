@@ -1,0 +1,32 @@
+.article {
+  font: var(--size, 17px)/var(--leading, 1.9) var(--bodyfont, "Segoe UI", "Microsoft YaHei", sans-serif);
+  color: var(--body,#393a37); overflow-wrap: anywhere;
+}
+.article :is(h1,h2,h3,h4,h5,h6) { font-weight: 700; line-height: 1.45; color: var(--ink,#242421); margin: 1.15em 0 .55em }
+.article h1 { font-size: 2.1em; line-height: 1.4; margin-top: 0 }
+.article h2 { font-size: 1.48em }
+.article h3 { font-size: 1.25em }
+.article h4 { font-size: 1.12em }
+.article :is(h5,h6) { font-size: 1em }
+.article p { margin: 0 0 1em }
+.article a { color: var(--accent,#bd582c); text-underline-offset: .2em }
+.article img { display: block; max-width: 100%; margin: 1em auto; height: auto; border-radius: 8px }
+.article blockquote { margin: 1.25em 0; border-left: 3px solid var(--orange,#d97140); padding: .55em 1.12em; background: var(--quote,#fcf7f2); color: var(--text,#50514e); border-radius: 0 5px 5px 0 }
+.article blockquote p:last-child { margin: 0 }
+.article code { font: .9em/1.65 var(--mono,Consolas,monospace); background: var(--code,#f5f6f6); border-radius: 4px; padding: .15em .32em }
+.article pre { background: var(--code,#f5f6f6); padding: .8em 1em; border-radius: 7px; overflow: auto }
+.article pre code { padding: 0 }
+.article ul, .article ol { padding-left: 1.48em }
+.article .task { list-style: none; margin-left: -1.42em }
+.article .task input { margin: 0 .55em 0 0; vertical-align: middle; width: 16px; height: 16px; accent-color: var(--orange,#d97140) }
+.article .task:has(input:checked) { color: var(--muted,#777); text-decoration: line-through }
+.article table, .preview-table table { width: 100%; border-spacing: 0; border-collapse: collapse; font-size: .93em }
+.article :is(th,td), .preview-table :is(th,td) { padding: .42em .9em; border: 1px solid var(--border,#dedfda) }
+.article th, .preview-table th { background: var(--soft,#f5f5f3); font-weight: 600 }
+.article hr { margin: 1.2em 0; border: none; border-top: 1px solid var(--border,#dedfda) }
+.display { display: block; overflow: auto; text-align: center }
+@media print {
+  :root { color-scheme: light; --paper: white !important; --ink: black !important; --body: #222 !important; --text: #333 !important; --soft: #eee !important; --quote: #faf5ed !important; --code: #eee !important }
+  .article img, .article pre, .article tr { break-inside: avoid }
+  .article h1, .article h2, .article h3 { break-after: avoid }
+}

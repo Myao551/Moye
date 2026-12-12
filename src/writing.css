@@ -1,0 +1,71 @@
+#editor .cm-editor { flex: 1; min-height: 0; color: var(--body); outline: none; font-size: var(--size) }
+#editor .cm-scroller { font-family: var(--bodyfont); line-height: var(--leading); overflow: auto }
+#editor .live .cm-content, #reader article {
+  width: min(calc(100% - 2 * var(--edge)),var(--width));
+  max-width: var(--width); flex-grow: 0; flex-shrink: 0;
+  margin: 0 auto; padding: var(--start) 0 36vh; caret-color: var(--accent);
+}
+#editor .live .cm-line { padding: 0; letter-spacing: .014em }
+#editor .live .cm-line.spacer { line-height: 1; min-height: .98em; flex: initial }
+#editor .live .heading {
+  line-height: 1.45; font-weight: 700; color: var(--ink); padding-top: .38em;
+  font-family: var(--bodyfont); letter-spacing: .005em;
+}
+#editor .live .h1 { font-size: 2.1em; line-height: 1.4 }
+#editor .live .heading:first-child { padding-top: 0 }
+#editor .live .h2 { font-size: 1.48em }
+#editor .live .h3 { font-size: 1.25em }
+#editor .live .h4 { font-size: 1.12em }
+#editor .live .h5, #editor .live .h6 { font-size: 1em }
+#editor .live .h6 { color: var(--muted) }
+.live .StrongEmphasis { font-weight: 700; color: var(--ink) }
+.live .Emphasis { font-style: italic }
+.live .Strikethrough, .live .done { text-decoration: line-through; color: var(--muted) }
+.live .InlineCode { font: .89em/1.6 var(--mono); padding: .12em .3em; border-radius: 4px; background: var(--code); color: var(--accent) }
+.live .token { color: var(--muted); font-weight: 400; opacity: .8; text-decoration: none }
+.live .inline-link { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; cursor: pointer }
+.live .preview-image { max-width: 100%; cursor: pointer }
+.live .preview-image img { max-width: 100%; border-radius: 8px; vertical-align: middle }
+#editor .live .image-row { padding: .23em 0 .35em; line-height: 1.4 }
+.image-row .preview-image { display: inline-block; vertical-align: middle; width: 100%; text-align: center }
+.image-row .preview-image img { display: inline-block }
+.live .image-markup { display: inline-block; font-size: .8em; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: middle }
+img.missing { background: var(--soft); color: var(--muted); padding: 18px; font-size: .86em }
+#editor .live .quoted { border-left: 3px solid var(--orange); background: var(--quote); color: var(--text); padding: .54em 1.1em; border-radius: 0 5px 5px 0 }
+#editor .live .list-row { padding: .08em 0 .08em .1em }
+.preview-task input { width: 16px; height: 16px; vertical-align: -.1em; margin: 0 .25em 0 0; accent-color: var(--orange); cursor: pointer }
+.preview-bullet { display: inline-block; color: var(--orange); min-width: 1em; text-align: center; font-weight: 600 }
+.live .ordered { color: var(--accent) }
+.preview-rule hr { margin: .9em 0; border: none; border-top: 1px solid var(--border) }
+.preview-table { display: block; max-width: 100%; overflow-x: auto; cursor: pointer }
+.preview-table img { max-width: 100% }
+.preview-math { cursor: pointer }
+#editor .live .code-line { font: .89em/1.68 var(--mono); background: var(--code); padding: 0 1.1em; letter-spacing: 0 }
+#editor .live .code-line.start { padding-top: .65em; border-radius: 7px 7px 0 0 }
+#editor .live .code-line.end { padding-bottom: .65em; border-radius: 0 0 7px 7px }
+#editor .live .fence-line { color: var(--muted); line-height: 1.1 }
+#editor .live .fence-line:has(br:only-child) { line-height: .25 }
+#editor .source .cm-scroller { font: .9em/1.75 var(--mono) }
+#editor .source .cm-content { padding: 30px 24px 32vh 16px }
+#editor .source .cm-gutters { background: var(--sidebar); color: var(--muted); padding: 0 6px 0 12px; border: none }
+.source .syntax-title { color: var(--accent); font-weight: 700 }
+.source .syntax-url, .syntax-number { color: #4873ba }
+.syntax-keyword { color: #a75193 }
+.syntax-string { color: #32865f }
+.syntax-comment { color: var(--muted) }
+.dark .syntax-keyword { color: #eca0d8 }
+.dark .syntax-string { color: #90d8b3 }
+.dark .syntax-number, .dark .source .syntax-url { color: #97bafa }
+#editor .cm-panels { border-color: var(--line); background: var(--sidebar); color: var(--text); font: 13px var(--ui) }
+#editor .cm-search { padding: 8px 40px 8px 16px }
+#editor .cm-search button, #editor .cm-search input { vertical-align: middle }
+#editor .cm-search .cm-button, #editor .cm-textfield { padding: 5px 9px; border: 1px solid var(--border); background: var(--paper); color: var(--text); border-radius: 6px; font: inherit }
+#editor .cm-search .cm-button:hover { background: var(--hover) }
+#editor .cm-search [name=close] { top: 12px; right: 12px; font-size: 22px }
+#editor .cm-searchMatch { background: #eca14650 }
+#editor .cm-searchMatch-selected { background: #e28a3180 }
+@media print {
+  body, #app, #app main, #app .canvas, #reader, #reader[hidden] { display: block !important; background: white; height: auto; overflow: visible }
+  #app aside, #app header, #app footer, #app #editor, #app .leave-focus, #app #toast, #popup { display: none !important }
+  #reader article { padding: 0; width: 100%; font-size: 11pt }
+}
