@@ -5,11 +5,13 @@ import { search, searchKeymap } from '@codemirror/search'
 import { markdown, insertNewlineContinueMarkup } from '@codemirror/lang-markdown'
 import { javascriptLanguage } from '@codemirror/lang-javascript'
 import { pythonLanguage } from '@codemirror/lang-python'
-import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting, syntaxTree, syntaxTreeAvailable } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { Table, TaskList, Strikethrough, type MarkdownConfig } from '@lezer/markdown'
 import { livePreview, trackFocus } from './live'
 import type { Note } from './files'
+import { outlineText } from './analysis'
+export { countWords } from './analysis'
 import { formula } from './render'
 
 const math: MarkdownConfig = {
@@ -79,20 +81,5 @@ export function editorState(file: Note, source: boolean, onChange: (update: View
 }
 
 export function outline(state: EditorState) {
-  const headings: { level: number, text: string, pos: number }[] = []
-  syntaxTree(state).iterate({
-    enter({ name, from, to }) {
-      if (name === 'FencedCode' || name === 'CodeBlock') return false
-      if (!/^(ATX|Setext)Heading/.test(name)) return
-      const text = state.sliceDoc(from, to).split('\n')[0].replace(/^#+\s*|\s+#+$/g, '')
-        .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1').replace(/[*`~]/g, '')
-      headings.push({ level: Number(name.slice(-1)), text: text || '无标题', pos: from })
-    }
-  })
-  return headings
-}
-
-export function countWords(text: string) {
-  return text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+]\s+\[[ xX]\]/gm, '')
-    .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{Script=Latin}\p{N}]+|\p{L}/gu)?.length ?? 0
+  return outlineText(state.doc.toString(), syntaxTreeAvailable(state) ? syntaxTree(state) : undefined)
 }

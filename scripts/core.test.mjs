@@ -8,6 +8,37 @@ const { editorState, outline, appearance, presentation, countWords } = await ser
 const { note, fileNote, formatName } = await server.ssrLoadModule('/src/files.ts')
 const { tableHtml } = await server.ssrLoadModule('/src/render.ts')
 const { format } = await server.ssrLoadModule('/src/format.ts')
+const { analyze, literalMatch } = await server.ssrLoadModule('/src/analysis.ts')
+
+test('long outlines include the end before scrolling, excluding fenced headings', () => {
+  const text = Array.from({ length: 500 }, (_, i) =>
+    '## 第' + i + '节\n\n' + '正文段落。'.repeat(90) + '\n\n```md\n# 忽略\n```\n\n').join('')
+  const state = editorState(note('长文.md', text), false, () => {})
+  const full = analyze(text)
+  assert.equal(full.headings.length, 500)
+  assert.equal(full.headings.at(-1).pos, text.lastIndexOf('## 第499节'))
+  assert.deepEqual(outline(state), full.headings)
+  assert.equal(full.words, countWords(text))
+})
+
+test('global search finds literal text with correct UTF-16 offsets', () => {
+  const text = 'İ🌿中文\n\n[A+B](./x) 第二次 [a+b](./x)'
+  const match = literalMatch(text, '[a+b](./x)')
+  assert.equal(text.slice(match.from, match.to), '[A+B](./x)')
+  assert.equal(literalMatch(text, '.*'), undefined)
+  assert.equal(literalMatch(text, ''), undefined)
+})
+
+test('task formatting preserves checked items in mixed selections', () => {
+  const editor = {
+    state: editorState(note('清单.md', '- [x] 已完成\n新任务'), false, () => {}),
+    dispatch(tr) { this.state = this.state.update(tr).state },
+    focus() {}
+  }
+  editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } })
+  format(editor, 'task')
+  assert.equal(editor.state.doc.toString(), '- [x] 已完成\n- [ ] 新任务')
+})
 
 test('switching views retains the exact source and cursor', () => {
   const text = '# 散记\n\n**粗体**和$y=x^2$\n\n- [x] 写完\n\n|a|b|\n|---|---|\n|1|2|'

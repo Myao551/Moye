@@ -14,13 +14,17 @@
 
 | 文件 | 使用方法 |
 | --- | --- |
-| [Moye-Setup-x64.msi](https://github.com/Myao551/Moye/releases/latest/download/Moye-Setup-x64.msi) | 双击安装，完成后从开始菜单打开「墨页 Moye」。仅为当前用户安装。 |
+| [Moye-Setup-x64.msi](https://github.com/Myao551/Moye/releases/latest/download/Moye-Setup-x64.msi) | 双击启动向导，选择安装目录和快捷方式。仅为当前用户安装。 |
 | [Moye.exe](https://github.com/Myao551/Moye/releases/latest/download/Moye.exe) | 下载到任意文件夹，双击运行。 |
 | [SHA256SUMS.txt](https://github.com/Myao551/Moye/releases/latest/download/SHA256SUMS.txt) | 两个发布文件的 SHA-256 校验值。 |
 
 当前版本未使用代码签名证书。Windows 可能提示发布者未知，请从上面的 GitHub Releases 页面下载。可以在下载目录打开 PowerShell，运行 `Get-FileHash .\Moye-Setup-x64.msi` 核对校验值。
 
-安装版和免安装版共用 `%LOCALAPPDATA%\Moye` 下的本地数据。可在 Windows「设置 → 应用」中卸载安装版。卸载会保留文稿草稿和偏好设置。
+从 **v0.2.0** 起，在「目标文件夹」页点击「更改」或直接输入当前账户可写的目录，例如 `D:\Apps\Moye`。首次安装默认使用 `%LOCALAPPDATA%\MoyeEditor`。安装程序会记住这个选择，以后升级时自动填入。v0.1.0 的向导只提供默认位置，升级时可以改选其他目录。
+
+「安装选项」页可勾选创建桌面快捷方式和关联 `.md`、`.markdown`。勾选关联后，墨页会出现在「打开方式」和「默认应用」中。要让双击文件直接启动墨页，请在 Windows「设置 → 应用 → 默认应用」中选择墨页。安装完成页可勾选「立即启动墨页」。
+
+安装版和免安装版共用 `%LOCALAPPDATA%\Moye` 下的本地数据。更改程序安装目录不会迁移本地数据。可在 Windows「设置 → 应用」中卸载安装版。卸载会保留文稿草稿和偏好设置。
 
 ## 开始写作
 
@@ -29,6 +33,8 @@
 - 按 **Ctrl + N** 新建，点侧栏文件名旁的更多按钮可重命名、复制或移除草稿。
 - 按 **Ctrl + O** 打开已有文稿，也可以将文件拖到程序图标上，或从命令行执行 `.\release\Moye.exe "D:\notes\日记.md"`。
 - 按 **Ctrl + S** 写入磁盘。新文稿第一次保存会提示选择路径。通过窗口内拖放导入的是副本，第一次保存仍需选择路径。
+- 按 **Ctrl + K** 搜索文稿，点击结果或按回车可跳到正文中首次匹配的位置并选中原文。仅文件名匹配时直接打开文稿。按 **Ctrl + F** 继续文内查找。
+- 长文的大纲和字数在后台计算，打开后无需滚动到文末即可查看全部标题。即时渲染优先排版可见区域附近的内容。
 - 在右上角更多菜单中导出 HTML，或打开打印窗口并选择保存为 PDF。
 
 <details>
@@ -42,7 +48,9 @@
 
 墨页在停止输入约 240 毫秒后将草稿写入本机 IndexedDB，关闭桌面窗口前会等待写入完成。桌面版的草稿保存在 `%LOCALAPPDATA%\Moye\profile` 中。不同浏览器、端口与桌面版的草稿相互独立。清除应用数据会移除草稿，请将重要文稿另存为文件。
 
-**已保存** 和 **草稿已保存** 表示已保存本机草稿。**已保存到文件** 表示上次写入或打开磁盘文件后尚未编辑。桌面版写回已有文件前会核对内容摘要，发现原文件已改动或被移除会停止写入。可另存为新文件，或重新打开磁盘版本并保留草稿副本。
+**仅存本机草稿** 表示当前内容已存入本机草稿库。**已保存到文件** 表示上次写入或打开磁盘文件后尚未编辑。桌面版写回已有文件前会核对内容摘要，发现原文件已改动或被移除会停止写入。可另存为新文件，或重新打开磁盘版本并保留草稿副本。
+
+多个窗口编辑同一份草稿时，墨页会在写入前检查版本。如果另一窗口已经更新或移除该草稿，当前修改会保存为独立的「冲突副本」，并解除与原磁盘文件的关联。可在侧栏查看保留的版本，按 **Ctrl + Shift + S** 将副本另存为文件。升级前请先关闭旧版窗口，以免旧版继续写入同一个草稿库。
 
 侧栏重命名只更改草稿名称，并解除与原文件的关联。移除文稿不会删除对应的磁盘文件。
 
@@ -95,7 +103,13 @@ npm run release
 - `npm test` 覆盖模式切换、原文和光标保留、大纲、格式切换、编码、转义等核心行为。
 - `npm run build` 检查 TypeScript 并生成 `dist/`，需要通过 HTTP 服务访问网页。
 - `npm run desktop` 调用 Windows 自带的 .NET Framework 编译器和 PowerShell，校验 WebView2 SDK 的 SHA-256，打包单文件 `release/Moye.exe`。WebView2 的浏览器运行时由系统提供。
-- `npm run test:desktop` 用单独的测试目录与 WebView2 配置验证中文路径、BOM、CRLF、图片、文件写回、冲突保护、三种视图和草稿恢复。测试创建的临时数据位于 `.cache/test-*`。
+- `npm run test:desktop` 用单独的测试目录与 WebView2 配置验证中文路径、BOM、CRLF、图片、文件写回、磁盘和草稿冲突保护、三种视图、草稿恢复、搜索定位和长文大纲。测试创建的临时数据位于 `.cache/test-*`。
 - `npm run release` 重新构建 Windows 程序，通过 WiX 生成当前用户安装包，并在 `release/` 写入两个发布文件的 SHA-256 校验值。
 
-前端入口位于 `src/main.ts`。`src/live.ts` 负责 CodeMirror 6 的排版装饰，`src/format.ts` 处理编辑命令，`src/render.ts` 使用 markdown-it 和 KaTeX 生成阅读视图与导出内容。Windows 窗口与文件操作分别位于 `desktop/Program.cs` 和 `desktop/Files.cs`。图标来自 Tabler Icons，第三方许可随 Windows 程序打包。
+前端入口位于 `src/main.ts`。`src/live.ts` 负责 CodeMirror 6 的排版装饰，`src/format.ts` 处理编辑命令，`src/render.ts` 使用 markdown-it 和 KaTeX 生成阅读视图与导出内容。Windows 窗口与文件操作分别位于 `desktop/Program.cs` 和 `desktop/Files.cs`。
+
+## 许可证
+
+墨页的原创代码采用 [MIT 许可证](LICENSE)。你可以使用、修改、分发和商用，分发软件副本或实质性部分时须保留版权和许可声明。
+
+第三方组件沿用各自的许可证，包括 [Tabler Icons 图标](licenses/Tabler-Icons.txt)、[KaTeX 字体](licenses/KaTeX-fonts.txt) 和 [idb-keyval 的 Apache 2.0 许可](licenses/Apache-2.0.txt)。Windows 程序首次启动后，可在 `%LOCALAPPDATA%\Moye\app-*` 中查看 `Moye-LICENSE.txt`、`ThirdParty.txt` 和 WebView2 的 `LICENSE.txt`、`NOTICE.txt`。

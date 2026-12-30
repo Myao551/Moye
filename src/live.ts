@@ -1,4 +1,4 @@
-import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, WidgetType, type ViewUpdate } from '@codemirror/view'
 import { EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { setImage, tableHtml, typeset } from './render'
@@ -80,7 +80,7 @@ function activeLine(state: EditorState) {
   return state.field(focused) ? state.doc.lineAt(state.selection.main.head).from : -1
 }
 
-function build(state: EditorState, note: Note) {
+function build(state: EditorState, note: Note, start: number, end: number) {
   const { doc } = state
   const cursor = activeLine(state)
   const ranges: Range<Decoration>[] = []
@@ -97,6 +97,7 @@ function build(state: EditorState, note: Note) {
   const blocks = new Set<number>()
   const tree = syntaxTree(state)
   tree.iterate({
+    from: doc.line(start).from, to: doc.line(end).to,
     enter(ref) {
       const { name, from, to } = ref
       if (name === 'Document') return
@@ -109,7 +110,8 @@ function build(state: EditorState, note: Note) {
       } else if (name === 'HeaderMark') {
         token(from, nextSpace(), here)
       } else if (name === 'Blockquote') {
-        for (let i = first.number; i <= doc.lineAt(to).number; i++) lineClass(doc.line(i).from, 'quoted')
+        const last = Math.min(end, doc.lineAt(to).number)
+        for (let i = Math.max(start, first.number); i <= last; i++) lineClass(doc.line(i).from, 'quoted')
       } else if (name === 'QuoteMark') {
         token(from, nextSpace(), here)
       } else if (name === 'ListMark') {
@@ -126,7 +128,7 @@ function build(state: EditorState, note: Note) {
         if (!here) hide(from, to, new Preview('rule', '', note))
       } else if (name === 'FencedCode' || name === 'CodeBlock' || (name === 'Table' && here)) {
         const last = doc.lineAt(to)
-        for (let i = first.number; i <= last.number; i++) {
+        for (let i = Math.max(start, first.number); i <= Math.min(last.number, end); i++) {
           const line = doc.line(i)
           blocks.add(i)
           lineClass(line.from, 'code-line' + (i === first.number ? ' start' : '') + (i === last.number ? ' end' : ''))
@@ -170,7 +172,7 @@ function build(state: EditorState, note: Note) {
       }
     }
   })
-  for (let i = 1; i <= doc.lines; i++) {
+  for (let i = start; i <= end; i++) {
     const line = doc.line(i)
     if (!line.length && !blocks.has(i) && line.from !== cursor && doc.length) lineClass(line.from, 'spacer')
   }
@@ -178,17 +180,53 @@ function build(state: EditorState, note: Note) {
 }
 
 export function livePreview(note: Note) {
-  const decorations = StateField.define<DecorationSet>({
-    create: state => build(state, note),
+  // Multiline replacements must be supplied as direct decorations. Keep them
+  // in a state field and refresh the padded window after viewport changes.
+  const move = StateEffect.define<{ first: number, last: number }>()
+  function render(state: EditorState, first: number, last: number) {
+    const start = Math.max(1, first - 120)
+    const end = Math.min(state.doc.lines, last + 120)
+    return { start, end, set: build(state, note, start, end) }
+  }
+  const decorations = StateField.define<ReturnType<typeof render>>({
+    create: state => render(state, 1, 100),
     update(previous, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(move)) return render(tr.state, effect.value.first, effect.value.last)
+      }
       if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) || activeLine(tr.startState) !== activeLine(tr.state)) {
-        return build(tr.state, note)
+        const start = Math.min(previous.start, tr.newDoc.lines)
+        const end = Math.min(previous.end, tr.newDoc.lines)
+        return { start, end, set: build(tr.state, note, start, end) }
       }
       return previous
     },
-    provide: field => EditorView.decorations.from(field)
+    provide: field => EditorView.decorations.from(field, value => value.set)
+  })
+  const viewport = ViewPlugin.define(view => {
+    let frame = 0
+    function check() {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const range = view.state.field(decorations, false)
+        if (!range) return
+        const { doc } = view.state
+        const first = doc.lineAt(view.viewport.from).number
+        const last = doc.lineAt(view.viewport.to).number
+        if ((range.start > 1 && first < range.start + 40) ||
+            (range.end < doc.lines && last > range.end - 40)) {
+          view.dispatch({ effects: move.of({ first, last }) })
+        }
+      })
+    }
+    check()
+    return {
+      update(update: ViewUpdate) { if (update.viewportChanged || update.docChanged) check() },
+      destroy() { cancelAnimationFrame(frame) }
+    }
   })
   return [
-    decorations, EditorView.editorAttributes.of({ class: 'live' })
+    decorations, viewport, EditorView.editorAttributes.of({ class: 'live' })
   ]
 }

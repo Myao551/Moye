@@ -1,4 +1,4 @@
-import { createStore, del, entries, get, set, setMany } from 'idb-keyval'
+import { createStore, promisifyRequest } from 'idb-keyval'
 import { samples } from './samples'
 
 export interface Note {
@@ -6,6 +6,7 @@ export interface Note {
   name: string
   text: string
   created: number
+  revision?: number
   modified?: boolean
   example?: boolean
   bom?: boolean
@@ -21,17 +22,76 @@ export function note(name: string, text = ''): Note {
 }
 
 const store = createStore('moye', 'drafts')
-// This transaction waits for preceding read/write transactions in the same store.
-export const waitForWrites = () => get('barrier', store)
-export const saveDraft = (file: Note) => set(file.id, file, store)
-export const removeDraft = (file: Note) => del(file.id, store)
+// Serialize local writes so a second snapshot uses the first commit's revision.
+// IndexedDB serializes readwrite transactions across windows.
+let writes = Promise.resolve()
+export const waitForWrites = () => writes
+function enqueue<T>(operation: () => Promise<T>) {
+  const job = writes.then(operation)
+  writes = job.then(() => {}, () => {})
+  return job
+}
+
+export function detach(file: Note) {
+  delete file.native
+  delete file.handle
+  delete file.diskId
+  delete file.stamp
+  file.modified = true
+}
+
+export function saveDraft(file: Note) {
+  const snapshot = { ...file }
+  return enqueue(async () => {
+    const previousId = file.id
+    if (snapshot.id !== file.id) {
+      // A preceding write already forked this note.
+      Object.assign(snapshot, { id: file.id, name: file.name, created: file.created })
+      detach(snapshot)
+    }
+    let conflict = false
+    let remote: Note | undefined
+    await store('readwrite', async db => {
+      remote = await promisifyRequest<Note | undefined>(db.get(file.id))
+      const revision = remote ? remote.revision ?? 0 : undefined
+      if (revision !== file.revision) {
+        conflict = true
+        const name = snapshot.name.replace(/(\.[^.]+)$/, '（冲突副本）$1')
+        Object.assign(snapshot, note(name, snapshot.text))
+        detach(snapshot)
+      }
+      snapshot.revision = conflict ? 1 : (revision ?? 0) + 1
+      db.put(snapshot, snapshot.id)
+      await promisifyRequest(db.transaction)
+    })
+    file.revision = snapshot.revision
+    if (!conflict) return
+    Object.assign(file, { id: snapshot.id, name: snapshot.name, created: snapshot.created })
+    detach(file)
+    return { previousId, remote }
+  })
+}
+
+export function removeDraft(file: Note) {
+  return enqueue(() => store('readwrite', async db => {
+    const remote = await promisifyRequest<Note | undefined>(db.get(file.id))
+    if (!remote) return
+    if ((remote.revision ?? 0) !== file.revision) throw new Error('其他窗口已更新此草稿，已取消移除。请重新打开后再试。')
+    db.delete(file.id)
+    await promisifyRequest(db.transaction)
+  }))
+}
 
 export async function loadDrafts(): Promise<Note[]> {
-  const docs = (await entries<string, Note>(store)).map(([, file]) => file)
-  if (docs.length) return docs.sort((a, b) => b.created - a.created)
-  const first = samples.map(([name, text], i) => ({ ...note(name, text), created: Date.now() - i, example: true }))
-  await setMany(first.map(file => [file.id, file]), store)
-  return first
+  return store('readwrite', async db => {
+    const docs = await promisifyRequest<Note[]>(db.getAll())
+    for (const doc of docs) doc.revision ??= 0 // v0.1 drafts
+    if (docs.length) return docs.sort((a, b) => b.created - a.created)
+    const first = samples.map(([name, text], i) => ({ ...note(name, text), created: Date.now() - i, example: true, revision: 1 }))
+    for (const file of first) db.add(file, file.id)
+    await promisifyRequest(db.transaction)
+    return first
+  })
 }
 
 interface WebView {

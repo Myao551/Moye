@@ -4,12 +4,12 @@ import './article.css'
 import { EditorView, type ViewUpdate } from '@codemirror/view'
 import type { EditorState } from '@codemirror/state'
 import { undo, redo, undoDepth, redoDepth } from '@codemirror/commands'
-import { openSearchPanel } from '@codemirror/search'
-import { syntaxTree } from '@codemirror/language'
+import { openSearchPanel, SearchQuery, setSearchQuery } from '@codemirror/search'
+import { analyze, literalMatch } from './analysis'
 import { editorState, presentation, appearance, outline, countWords } from './editor'
 import { $, mount, menuItem as item, cut, popup, hidePopup, dialog, field, toast, report } from './shell'
 import { icon, escape } from './icons'
-import { exportHtml, fileNote, formatName, host, loadDrafts, native, note, openFile, removeDraft, saveDraft, waitForWrites, writeMarkdown, type Note } from './files'
+import { detach, exportHtml, fileNote, formatName, host, loadDrafts, native, note, openFile, removeDraft, saveDraft, waitForWrites, writeMarkdown, type Note } from './files'
 import { renderArticle, buildHtml, dataUrl } from './render'
 import { format, replace } from './format'
 import { syncFocus } from './live'
@@ -32,13 +32,16 @@ let view: EditorView
 let source = false
 let reading = false
 let headings: ReturnType<typeof outline> = []
-let lastCounted = ''
-let words = 0
+let words: number | undefined
+let analysisId = 0
+let analysisTimer = 0
+let worker: Worker | undefined
+let workerFailed = false
 let savedRatio = 0
 const sessions = new Map<string, { state: EditorState, scroll: number }>()
-const pending = new Set<string>()
-const failed = new Set<string>()
-const saving = new Set<string>()
+const pending = new Map<Note, number>()
+const failed = new Set<Note>()
+const saving = new Set<Note>()
 let saveTimer = 0
 
 function preferences() {
@@ -62,11 +65,11 @@ mobile.addEventListener('change', () => {
 })
 
 function status() {
-  const { id, modified, native, handle } = current
-  const lost = failed.has(id)
-  const progress = pending.has(id) || saving.has(id)
+  const { modified, native, handle } = current
+  const lost = failed.has(current)
+  const progress = saveTimer || pending.has(current) || saving.has(current)
   const text = lost ? '草稿保存失败，请另存为' : progress ? '保存中…' :
-    modified ? '草稿已保存' : native || handle ? '已保存到文件' : '已保存'
+    !modified && (native || handle) ? '已保存到文件' : '仅存本机草稿'
   $('#saved').innerHTML = icon(lost ? 'x' : progress ? 'dots' : 'circle-check') + text
   $('#saved').classList.toggle('warning', lost)
   $('#saved').title = '草稿自动保存在此设备，点击或按 Ctrl + S 保存到文件'
@@ -75,16 +78,27 @@ function status() {
 }
 
 async function persist(doc: Note) {
-  pending.add(doc.id)
+  pending.set(doc, (pending.get(doc) ?? 0) + 1)
   if (doc === current) status()
   try {
-    await saveDraft(doc)
-    failed.delete(doc.id)
+    const fork = await saveDraft(doc)
+    failed.delete(doc)
+    if (fork) {
+      const session = sessions.get(fork.previousId)
+      if (session && doc !== current) sessions.set(doc.id, session)
+      sessions.delete(fork.previousId)
+      if (fork.remote) notes.push(fork.remote)
+      if (doc === current) localStorage.setItem('active', doc.id)
+      documentList()
+      toast('另一窗口已修改或移除草稿，本次编辑已保留为「' + doc.name + '」。请另存为文件。', true)
+    }
   } catch (error) {
-    failed.add(doc.id)
+    failed.add(doc)
     report(error)
   } finally {
-    if (doc !== current || !saveTimer) pending.delete(doc.id)
+    const left = pending.get(doc)! - 1
+    if (left) pending.set(doc, left)
+    else pending.delete(doc)
     if (doc === current) status()
   }
 }
@@ -98,16 +112,15 @@ function flush() {
 }
 function changed(update: ViewUpdate) {
   if (update.docChanged) {
+    const first = !saveTimer
     current.text = update.state.doc.toString()
     current.modified = true
     clearTimeout(saveTimer)
     saveTimer = window.setTimeout(flush, 240)
-    if (!pending.has(current.id)) {
-      pending.add(current.id)
-      status()
-    }
+    if (first) status()
+    for (const h of headings) h.pos = update.changes.mapPos(h.pos)
+    scheduleAnalysis(false)
   }
-  if (update.docChanged || syntaxTree(update.state) !== syntaxTree(update.startState)) showOutline()
   if (update.docChanged || update.selectionSet) info()
 }
 
@@ -120,10 +133,50 @@ function documentList() {
   $('#documents .active').scrollIntoView({ block: 'nearest' })
 }
 
-function showOutline() {
+function scheduleAnalysis(switched: boolean) {
+  const id = ++analysisId
+  clearTimeout(analysisTimer)
+  const text = current.text
+  if (text.length < 16000) {
+    words = countWords(text)
+    showOutline(outline(view.state))
+    return
+  }
+  if (switched) {
+    words = undefined
+    headings = []
+    $('#outline').innerHTML = '<small>正在生成大纲…</small>'
+  }
+  analysisTimer = window.setTimeout(() => {
+    if (!workerFailed && !worker) {
+      try {
+        worker = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' })
+        worker.onmessage = ({ data }) => applyAnalysis(data.id, data)
+        worker.onerror = () => {
+          workerFailed = true
+          worker?.terminate()
+          worker = undefined
+          applyAnalysis(analysisId, analyze(current.text))
+        }
+      } catch { workerFailed = true }
+    }
+    if (worker) worker.postMessage({ id, text })
+    else applyAnalysis(id, analyze(text))
+  }, switched ? 0 : 180)
+}
+
+function applyAnalysis(id: number, result: ReturnType<typeof analyze>) {
+  if (id !== analysisId) return
+  words = result.words
+  showOutline(result.headings)
+  scrollOutline()
+  info()
+}
+
+function showOutline(next: typeof headings) {
   const previous = headings
-  headings = outline(view.state)
-  if ($('#outline').childElementCount && headings.length === previous.length &&
+  headings = next
+  if ($('#outline button') && headings.length === previous.length &&
       headings.every((h,i) => previous[i].level === h.level && previous[i].text === h.text)) return
   $('#outline').innerHTML = headings.map((h, i) => `<button data-action="jump" data-index="${i}" style="padding-left:${14 + (h.level - 1) * 14}px" title="${escape(h.text)}">${escape(h.text)}</button>`).join('') || '<small>输入标题后会在这里显示</small>'
   highlight()
@@ -159,11 +212,7 @@ function info() {
   tool('undo').disabled = undoDepth(view.state) === 0
   tool('redo').disabled = redoDepth(view.state) === 0
   const selectionCount = !reading && from < to ? '选中 ' + countWords(doc.sliceString(from, to)) + ' / ' : ''
-  if (lastCounted !== current.text) {
-    lastCounted = current.text
-    words = countWords(current.text)
-  }
-  $('#counter').textContent = selectionCount + words + ' 字'
+  $('#counter').textContent = selectionCount + (words ?? '…') + ' 字'
   $('#position').textContent = reading ? '阅读模式' : `行 ${line.number}，列 ${head - line.from + 1}`
   if (view.hasFocus) highlight(Math.max(0, headings.findLastIndex(h => h.pos <= head)))
 }
@@ -194,7 +243,7 @@ function switchTo(doc: Note, focus = false) {
   localStorage.setItem('active', doc.id)
   app.classList.remove('drawer')
   documentList()
-  showOutline()
+  if (!same) scheduleAnalysis(true)
   scrollOutline()
   info()
   status()
@@ -222,9 +271,7 @@ async function acceptFile(file: Note) {
     switchTo(old)
     dialog('已有未写入文件的草稿', '<p>要打开磁盘上的版本吗？当前草稿会保留为独立副本。</p>', '打开磁盘版本', () => {
       old.name = old.name.replace(/(\.[^.]+)$/, '（草稿）$1')
-      delete old.native
-      delete old.diskId
-      delete old.handle
+      detach(old)
       void persist(old)
       add(file, false)
     })
@@ -234,6 +281,7 @@ async function acceptFile(file: Note) {
     void persist(old)
   } else {
     file.id = old.id
+    file.revision = old.revision
     file.created = old.created
     sessions.delete(file.id)
     notes[notes.indexOf(old)] = file
@@ -248,7 +296,7 @@ function blank() {
   return note(name)
 }
 
-function mode(id: string) {
+function mode(id: string, restoreScroll = true) {
   const wasReading = reading
   const previous = wasReading ? reader : view?.scrollDOM
   if (previous) savedRatio = previous.scrollTop / Math.max(previous.scrollHeight - previous.clientHeight, 1)
@@ -274,7 +322,7 @@ function mode(id: string) {
   }
   syncFocus(view)
   info()
-  requestAnimationFrame(() => {
+  if (restoreScroll) requestAnimationFrame(() => {
     const scroller = reading ? reader : view.scrollDOM
     scroller.scrollTop = savedRatio * (scroller.scrollHeight - scroller.clientHeight)
     scrollOutline()
@@ -283,13 +331,16 @@ function mode(id: string) {
 
 async function save(asCopy = false) {
   const doc = current
-  if (saving.has(doc.id)) return
-  saving.add(doc.id)
+  if (saving.has(doc)) return
+  saving.add(doc)
   status()
   try {
-    const before = doc.text
+    const previousId = doc.id
     flush()
-    let output = doc
+    if (pending.has(doc)) await waitForWrites()
+    if (previousId !== doc.id && !asCopy) return
+    const before = doc.text
+    let output = { ...doc }
     if (doc.example && before.includes('](morning.jpg)')) {
       const photo = await dataUrl(await (await fetch('/morning.jpg')).blob())
       output = { ...doc, text: before.replace(/(!\[[^\]\n]*\]\()morning\.jpg\)/g, '$1' + photo + ')') }
@@ -302,7 +353,7 @@ async function save(asCopy = false) {
     documentList()
     toast(result.native || result.handle ? '已保存 ' + doc.name : '已下载 Markdown 文件')
   } finally {
-    saving.delete(doc.id)
+    saving.delete(doc)
     status()
   }
 }
@@ -312,10 +363,7 @@ function askName(doc: Note) {
     const name = formatName(String(data.get('name')))
     if (doc.name === name) return
     doc.name = name
-    delete doc.native
-    delete doc.diskId
-    delete doc.handle
-    doc.modified = true
+    detach(doc)
     documentList()
     void persist(doc)
   })
@@ -326,12 +374,14 @@ function askName(doc: Note) {
 function remove(doc: Note) {
   dialog('移除文稿', `<p>确定移除「${escape(doc.name)}」的本地草稿？尚未保存到文件的内容将丢失。磁盘上的原文件会保留。</p>`, '移除', () => {
     flush()
-    notes = notes.filter(file => file !== doc)
-    if (!notes.length) add(blank())
-    else if (doc === current) switchTo(notes[0])
-    else documentList()
-    sessions.delete(doc.id)
-    void removeDraft(doc).catch(report)
+    void removeDraft(doc).then(() => {
+      notes = notes.filter(file => file !== doc)
+      if (!notes.length) add(blank())
+      else if (doc === current) switchTo(notes[0])
+      else documentList()
+      failed.delete(doc)
+      sessions.delete(doc.id)
+    }).catch(report)
   })
 }
 
@@ -340,12 +390,15 @@ function searchAll() {
   const input = box.querySelector('input')!
   const results = $('.results')
   const find = () => {
-    const q = input.value.trim().toLowerCase()
-    const hits = notes.filter(doc => (doc.name + '\n' + doc.text).toLowerCase().includes(q))
-    results.innerHTML = hits.map(doc => {
-      const start = Math.max(0, doc.text.toLowerCase().indexOf(q) - 14)
-      const summary = doc.text.slice(start, start + 65).replace(/\n+/g, ' ')
-      return `<button type="button" data-action="choose" data-id="${doc.id}">${icon('file-text')}<span>${escape(doc.name)}<small>${escape(summary)}</small></span></button>`
+    const q = input.value.trim()
+    results.innerHTML = notes.map(doc => {
+      const match = literalMatch(doc.text, q)
+      if (!match && !doc.name.toLowerCase().includes(q.toLowerCase())) return ''
+      const start = Math.max(0, (match?.from ?? 0) - 14)
+      const snippet = (a: number, b: number) => escape(doc.text.slice(a, b).replace(/\n+/g, ' '))
+      const summary = match ? snippet(start, match.from) + '<mark>' + snippet(match.from, match.to) +
+        '</mark>' + snippet(match.to, match.to + 45) : snippet(0, 65)
+      return `<button type="button" data-action="choose" data-id="${doc.id}">${icon('file-text')}<span>${escape(doc.name)}<small>${summary}</small></span></button>`
     }).join('') || '<small>没有匹配的文稿</small>'
   }
   input.oninput = find
@@ -438,8 +491,22 @@ async function run(id: string, target?: HTMLElement) {
   if (id === 'close') { dialogBox.close(); return }
   if (id === 'choose') {
     const doc = notes.find(n => n.id === target?.closest<HTMLElement>('[data-id]')?.dataset.id)
+    const q = target?.closest('.results') ? dialogBox.querySelector('input')!.value.trim() : ''
     if (dialogBox.open) dialogBox.close()
-    if (doc) switchTo(doc)
+    if (!doc) return
+    switchTo(doc)
+    if (q) {
+      const query = new SearchQuery({ search: q, literal: true })
+      const match = literalMatch(doc.text, q)
+      if (match) {
+        if (reading) mode('edit', false)
+        view.focus()
+        view.dispatch({
+          selection: { anchor: match.from, head: match.to },
+          effects: [setSearchQuery.of(query), EditorView.scrollIntoView(match.from, { y: 'center' })]
+        })
+      }
+    }
     return
   }
   if (id === 'jump') {
@@ -507,7 +574,7 @@ function events() {
     let safe = false
     try {
       await waitForWrites()
-      safe = !failed.size && !pending.size && !saving.size
+      safe = !saveTimer && !failed.size && !pending.size && !saving.size
     } finally {
       host?.postMessage({ action: 'closed', safe: safe ? 'yes' : 'no' })
     }
@@ -567,7 +634,7 @@ function events() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
   window.addEventListener('beforeunload', e => {
     flush()
-    if (!host && (failed.size || pending.size)) { e.preventDefault(); e.returnValue = true }
+    if (!host && (failed.size || pending.size || saving.size)) { e.preventDefault(); e.returnValue = true }
   })
   document.addEventListener('dragover', e => {
     if (e.dataTransfer?.types.includes('Files')) {

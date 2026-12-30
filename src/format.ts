@@ -51,6 +51,8 @@ export function format(view: EditorView, id: string) {
     return id === 'ol' ? /^\d+[.)] /.test(current ?? '') : current === marker
   })
   const output = lines.map((line, i) => {
+    // Applying the task format must never reset a completed item.
+    if (id === 'task' && /^\s*[-+*]\s+\[[xX]\]\s+/.test(line)) return line
     const plain = line.replace(linePrefix, '$1')
     const prefix = toggle ? '' : id === 'ol' ? (i + 1) + '. ' : marker
     return plain.replace(/^(\s*)/, '$1' + prefix)

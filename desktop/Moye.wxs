@@ -4,13 +4,28 @@
            Manufacturer="Myao551" UpgradeCode="227B142D-A19F-4A1F-9CF3-E91B49ACF55D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              InstallPrivileges="limited" Platform="x64" SummaryCodepage="936"/>
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的墨页。请先卸载该版本。" />
+    <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
+                  DowngradeErrorMessage="已安装更新版本的墨页。请先卸载该版本。" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Moye.ico" SourceFile=".cache\moye.ico"/>
     <Property Id="ARPPRODUCTICON" Value="Moye.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Myao551/Moye" />
     <Property Id="ARPHELPLINK" Value="https://github.com/Myao551/Moye/issues" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR"/>
+    <Property Id="PREVIOUSDIR" Secure="yes">
+      <RegistrySearch Id="FindInstallDir" Root="HKCU" Key="Software\Myao551\Moye"
+                      Name="InstallDir" Type="raw" Win64="yes"/>
+    </Property>
+    <SetProperty Id="INSTALLDIR" Value="[PREVIOUSDIR]" Before="CostFinalize" Sequence="both">PREVIOUSDIR AND NOT INSTALLDIR</SetProperty>
+    <Property Id="MOYE_DESKTOP" Secure="yes">
+      <RegistrySearch Id="FindDesktop" Root="HKCU" Key="Software\Myao551\Moye" Name="Desktop" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="MOYE_MARKDOWN" Secure="yes">
+      <RegistrySearch Id="FindMarkdown" Root="HKCU" Key="Software\Myao551\Moye" Name="Markdown" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="立即启动墨页"/>
+    <CustomAction Id="StartMoye" FileKey="MoyeExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" Impersonate="yes"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
           <Directory Id="INSTALLDIR" Name="MoyeEditor">
@@ -18,9 +33,33 @@
               <File Id="MoyeExe" Source="release\Moye.exe" Name="Moye.exe" />
               <RegistryValue Root="HKCU" Key="Software\Myao551\Moye" Name="Installed"
                              Type="integer" Value="1" KeyPath="yes" />
+              <RegistryValue Root="HKCU" Key="Software\Myao551\Moye" Name="InstallDir" Type="string" Value="[INSTALLDIR]"/>
               <RemoveFolder Id="RemoveAppFolder" On="uninstall" />
             </Component>
+            <Component Id="MarkdownRegistration" Guid="2B88BD48-EC41-4DAA-A74F-57DEE04EE0C1" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\Myao551\Moye" Name="Markdown" Type="string" Value="1" KeyPath="yes"/>
+              <RegistryKey Root="HKCU" Key="Software\Classes\Moye.Markdown">
+                <RegistryValue Type="string" Value="Markdown 文稿"/>
+                <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]Moye.exe&quot;,0"/>
+                <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]Moye.exe&quot; &quot;%1&quot;"/>
+              </RegistryKey>
+              <RegistryValue Root="HKCU" Key="Software\Classes\.md\OpenWithProgids" Name="Moye.Markdown" Type="string" Value=""/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\.markdown\OpenWithProgids" Name="Moye.Markdown" Type="string" Value=""/>
+              <RegistryKey Root="HKCU" Key="Software\Myao551\Moye\Capabilities">
+                <RegistryValue Name="ApplicationName" Type="string" Value="墨页 Moye"/>
+                <RegistryValue Name="ApplicationDescription" Type="string" Value="轻量中文 Markdown 编辑器"/>
+                <RegistryValue Key="FileAssociations" Name=".md" Type="string" Value="Moye.Markdown"/>
+                <RegistryValue Key="FileAssociations" Name=".markdown" Type="string" Value="Moye.Markdown"/>
+              </RegistryKey>
+              <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="Moye" Type="string" Value="Software\Myao551\Moye\Capabilities"/>
+            </Component>
           </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopLink" Guid="B0248A56-197F-417A-8311-A37A8D32FBF7" Win64="yes">
+          <Shortcut Id="MoyeDesktop" Name="墨页 Moye" Target="[INSTALLDIR]Moye.exe" WorkingDirectory="INSTALLDIR" Icon="Moye.ico"/>
+          <RegistryValue Root="HKCU" Key="Software\Myao551\Moye" Name="Desktop" Type="string" Value="1" KeyPath="yes"/>
+        </Component>
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Component Id="StartMenu" Guid="4DDB848C-B770-4A46-913E-9A9423214FC3" Win64="yes">
@@ -35,13 +74,23 @@
       <ComponentRef Id="Application" />
       <ComponentRef Id="StartMenu" />
     </Feature>
+    <Feature Id="Desktop" Title="桌面快捷方式" Level="2">
+      <Condition Level="1">MOYE_DESKTOP="1"</Condition>
+      <ComponentRef Id="DesktopLink"/>
+    </Feature>
+    <Feature Id="Markdown" Title="Markdown 文件关联" Level="2">
+      <Condition Level="1">MOYE_MARKDOWN="1"</Condition>
+      <ComponentRef Id="MarkdownRegistration"/>
+    </Feature>
 
     <UI Id="MoyeUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Microsoft YaHei UI" Size="12" />
       <TextStyle Id="WixUI_Font_Title" FaceName="Microsoft YaHei UI" Size="10" Bold="yes" />
       <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
-      <Property Id="WixUI_Mode" Value="Minimal" />
+      <Property Id="WixUI_Mode" Value="InstallDir" />
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
       <DialogRef Id="ErrorDlg" />
       <DialogRef Id="FatalError" />
       <DialogRef Id="FilesInUse" />
@@ -51,13 +100,44 @@
       <DialogRef Id="ResumeDlg" />
       <DialogRef Id="UserExit" />
       <DialogRef Id="MaintenanceTypeDlg" />
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">NOT Installed</Publish>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg">NOT Installed</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="DoAction" Value="WixUIValidatePath" Order="3">1</Publish>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SpawnDialog" Value="InvalidDirDlg" Order="4">NOT WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath" Order="2">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3">NOT WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="MoyeOptions" Order="4">WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Dialog Id="MoyeOptions" Width="370" Height="270" Title="墨页 Moye 安装向导">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="330" Height="20" Text="{\WixUI_Font_Bigger}安装选项"/>
+        <Control Id="Path" Type="Text" X="20" Y="44" Width="330" Height="36" Text="安装位置：[INSTALLDIR]"/>
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="87" Width="330" Height="18" Property="MOYE_DESKTOP" CheckBoxValue="1" Text="创建桌面快捷方式"/>
+        <Control Id="Markdown" Type="CheckBox" X="20" Y="117" Width="330" Height="18" Property="MOYE_MARKDOWN" CheckBoxValue="1" Text="关联 .md 和 .markdown 文件"/>
+        <Control Id="Hint" Type="Text" X="32" Y="140" Width="312" Height="54" Text="将墨页添加到“打开方式”。如需默认使用墨页，请在 Windows 设置的“默认应用”中选择。"/>
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="1"/>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="上一步(&amp;B)">
+          <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="下一步(&amp;N)">
+          <Publish Event="AddLocal" Value="Desktop">MOYE_DESKTOP</Publish>
+          <Publish Event="Remove" Value="Desktop">NOT MOYE_DESKTOP</Publish>
+          <Publish Event="AddLocal" Value="Markdown">MOYE_MARKDOWN</Publish>
+          <Publish Event="Remove" Value="Markdown">NOT MOYE_MARKDOWN</Publish>
+          <Publish Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="取消">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MoyeOptions">NOT Installed</Publish>
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg">Installed</Publish>
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
       <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
       <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartMoye" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
     </UI>
     <UIRef Id="WixUI_Common" />
